@@ -31,29 +31,13 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Set up Android NDK
-        uses: android-actions/setup-ndk@v2
-        with:
-          ndk-version: r27c
-
-      - name: Build binaries and assets
-        env:
-          ANDROID_NDK: ${{ env.ANDROID_NDK_HOME }}
+      - name: Build desktop binaries
         run: |
           set -euo pipefail
 
           VERSION=$(git describe --tags --always 2>/dev/null || echo "dev")
           echo "Building NekoSpeed version: ${VERSION}"
           mkdir -p dist
-
-          font_dst="android/app/src/main/assets/fonts/NotoSansCJKsc-Regular.otf"
-          if [ ! -f "$font_dst" ]; then
-            echo "==> 下载内置中文字体 NotoSansCJKsc-Regular.otf (~16MB)"
-            mkdir -p "$(dirname "$font_dst")"
-            curl -fsSL -o "$font_dst" \
-              "https://cdn.jsdelivr.net/gh/notofonts/noto-cjk@main/Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Regular.otf" \
-              || echo "!! 字体下载失败：请手动放置到 $font_dst"
-          fi
 
           targets=(
             "windows amd64 .exe"
@@ -72,33 +56,9 @@ jobs:
               go build -trimpath -ldflags "-s -w" -o "$out" ./cmd/nekospeed
           done
 
-          ndk_bin="${ANDROID_NDK}/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          arm64_cc=$(ls "$ndk_bin"/aarch64-linux-android21-clang 2>/dev/null | head -1 || true)
-          amd64_cc=$(ls "$ndk_bin"/x86_64-linux-android21-clang 2>/dev/null | head -1 || true)
-
-          for android_arch in arm64 amd64; do
-            android_out="android/app/src/main/assets/nekospeed-android-${android_arch}"
-            echo "==> $android_out (raw)"
-            if [ -z "$arm64_cc" ] && [ -z "$amd64_cc" ]; then
-              echo "!! 未找到 NDK clang（aarch64/x86_64-linux-android21-clang），跳过 Android 构建"
-              continue
-            fi
-            cc=$([ "$android_arch" = "arm64" ] && echo "$arm64_cc" || echo "$amd64_cc")
-            CGO_ENABLED=1 GOOS=android GOARCH="$android_arch" CC="$cc" \
-              go build -trimpath -ldflags "-s -w" -o "$android_out" ./cmd/nekospeed
-
-            echo "==> $android_out.gz (compressed)"
-            gzip -f "$android_out"
-          done
-
-          mkdir -p artifacts-staging
-          cp -r dist/* artifacts-staging/
-          mkdir -p artifacts-staging/android-assets
-          cp -r android/app/src/main/assets/* artifacts-staging/android-assets/
-
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: nekospeed-artifacts-${{ github.run_number }}
-          path: artifacts-staging/**
+          name: nekospeed-desktop-${{ github.run_number }}
+          path: dist/*
           retention-days: 14
